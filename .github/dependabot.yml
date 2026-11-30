@@ -16,9 +16,3 @@ updates:
           - "*postcss*"
           - "autoprefixer"
           - "cssnano"
-    allow:
-      - dependency-type: "production"
-      - dependency-type: "development"
-        update-types:
-          - "version-update:semver-minor"
-          - "version-update:semver-major"
