@@ -78,7 +78,7 @@
     "postcss-scss": "^4.0.9",
     "resolve-bin": "^0.4.0",
     "sass": "^1.83.4",
-    "semver": "^7.7.1",
+    "semver": "^7.8.6",
     "shelljs": "^0.8.5",
     "strip-ansi": "^7.1.0",
     "stylelint": "^17.1.0",
