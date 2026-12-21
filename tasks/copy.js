@@ -1,9 +1,34 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import sake from '../lib/sake.js'
 import gulp from 'gulp'
 import replace from 'gulp-replace'
 import rename from 'gulp-rename'
 import gulpFilter from 'gulp-filter'
+
+// Top-level source directories that are always fully excluded from the build, so the
+// glob walk below should never descend into them in the first place.
+const EXCLUDED_TOP_LEVEL_DIRS = ['.agents']
+
+/**
+ * Build the positive globs that seed `copy:build`'s file walk, skipping any directory
+ * in EXCLUDED_TOP_LEVEL_DIRS instead of relying on a negation pattern to filter it out
+ * afterward. gulp's glob walker resolves every symlink it finds while walking, even
+ * ones under a path a later negation pattern will exclude, and throws ENOENT on a
+ * dangling target before the exclusion can apply - so a dangling symlink under, e.g.,
+ * `.agents` (common when it's checked out as an uninitialized git submodule) would
+ * otherwise crash the whole build before its exclusion ever gets a chance to apply.
+ */
+const buildSourceGlobs = (src) => {
+  if (! fs.existsSync(src)) {
+    return [`${src}/**/*`]
+  }
+
+  return fs.readdirSync(src, { withFileTypes: true })
+    .filter((entry) => ! EXCLUDED_TOP_LEVEL_DIRS.includes(entry.name))
+    .map((entry) => entry.isDirectory() ? `${src}/${entry.name}/**/*` : `${src}/${entry.name}`)
+}
 
 /**
  * Copy files from source to build
@@ -12,7 +37,7 @@ const copyBuildTask = (done) => {
   const filter = gulpFilter(['**/*.min.css', '**/*.min.js'], { restore: true })
 
   let paths = [
-    `${sake.config.paths.src}/**/*`,
+    ...buildSourceGlobs(sake.config.paths.src),
 
     // skip the directory we're building everything into!
     `!${sake.config.paths.build}{,/**}`,
@@ -167,7 +192,26 @@ const copyBuildTask = (done) => {
 
   // encoding: false is required because otherwise images will become corrupted
   // @link https://github.com/gulpjs/gulp/issues/2790
-  return gulp.src(paths, { base: sake.config.paths.src, allowEmpty: true, encoding: false })
+  const source = gulp.src(paths, { base: sake.config.paths.src, allowEmpty: true, encoding: false })
+
+  // belt-and-braces fallback for a dangling symlink under an excluded directory that
+  // buildSourceGlobs() doesn't prune by name: end the stream gracefully instead of
+  // crashing the build. Since the symlink's directory is excluded anyway, any sibling
+  // paths the walk hadn't reached yet are lost too, but that's still better than the
+  // whole build failing outright.
+  const tolerant = new PassThrough({ objectMode: true })
+
+  source.on('data', (file) => tolerant.write(file))
+  source.on('end', () => tolerant.end())
+  source.on('error', (error) => {
+    if (error.code !== 'ENOENT') {
+      return tolerant.destroy(error)
+    }
+
+    tolerant.end()
+  })
+
+  return tolerant
     .pipe(filter)
     .pipe(filter.restore)
     .pipe(gulp.dest(`${sake.config.paths.build}/${sake.config.plugin.id}`))
