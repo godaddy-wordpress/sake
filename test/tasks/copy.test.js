@@ -138,6 +138,51 @@ test('copyBuildTask tolerates a dangling symlink under .agents and still copies 
   assert.equal(fs.existsSync(path.join(scratchDir, 'build', 'my-plugin', '.agents')), false)
 })
 
+test('copyBuildTask tolerates a dangling symlink reached indirectly, outside .agents itself', async () => {
+  // mirrors real plugin repos, where .claude/skills -> ../.agents/skills reaches the same
+  // dangling submodule target through a second dot directory
+  sake.config.framework = false
+  sake.config.deploy = { type: 'wc' }
+  sake.config.paths.vendor = 'vendor'
+  sake.config.plugin = { id: 'my-plugin' }
+
+  fs.mkdirSync(path.join(scratchDir, '.agents', 'skills'), { recursive: true })
+  fs.symlinkSync(
+    path.join(scratchDir, '.agents', 'skills-source', 'skills', 'does-not-exist'),
+    path.join(scratchDir, '.agents', 'skills', 'dangling-skill')
+  )
+  fs.symlinkSync('../.agents/skills', path.join(scratchDir, '.claude'))
+  fs.writeFileSync(path.join(scratchDir, 'my-plugin.php'), 'plugin contents')
+
+  await assert.doesNotReject(() => awaitStream(copyBuildTask()))
+
+  assert.equal(fs.existsSync(path.join(scratchDir, 'build', 'my-plugin', 'my-plugin.php')), true)
+})
+
+test('copyBuildTask copies the contents of a top-level symlink to a directory', async () => {
+  sake.config.framework = false
+  sake.config.deploy = { type: 'wc' }
+  sake.config.paths.vendor = 'vendor'
+  sake.config.plugin = { id: 'my-plugin' }
+
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'sake-copy-linked-'))
+  fs.writeFileSync(path.join(elsewhere, 'shared.php'), 'shared contents')
+  fs.symlinkSync(elsewhere, path.join(scratchDir, 'linked-dir'))
+  fs.writeFileSync(path.join(scratchDir, 'my-plugin.php'), 'plugin contents')
+
+  try {
+    await awaitStream(copyBuildTask())
+
+    const linkedDir = path.join(scratchDir, 'build', 'my-plugin', 'linked-dir')
+
+    // a real directory, not a symlink pointing back at the source outside the build
+    assert.equal(fs.lstatSync(linkedDir).isDirectory(), true)
+    assert.equal(fs.readFileSync(path.join(linkedDir, 'shared.php'), 'utf8'), 'shared contents')
+  } finally {
+    fs.rmSync(elsewhere, { recursive: true, force: true })
+  }
+})
+
 test('copyPrereleaseTask copies and renames the build zip and changelog into the prereleases path', async () => {
   process.env.SAKE_PRE_RELEASE_PATH = scratchDir
   sake.config.deploy = { type: 'wc' }

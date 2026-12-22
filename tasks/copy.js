@@ -6,30 +6,20 @@ import replace from 'gulp-replace'
 import rename from 'gulp-rename'
 import gulpFilter from 'gulp-filter'
 
-// Top-level source directories that are always fully excluded from the build, so the
-// glob walk below should never descend into them in the first place.
-const EXCLUDED_TOP_LEVEL_DIRS = ['.agents']
+// Dirent.isDirectory() is false for a symlink to a directory, which would drop its contents.
+const isDirectory = (src, entry) => entry.isDirectory() ||
+  (entry.isSymbolicLink() && fs.statSync(`${src}/${entry.name}`, { throwIfNoEntry: false })?.isDirectory() === true)
 
 /**
- * Build the positive globs that seed `copy:build`'s file walk, skipping any directory
- * in EXCLUDED_TOP_LEVEL_DIRS instead of relying on a negation pattern to filter it out
- * afterward. The underlying `glob` walk has to `stat` a symlink to decide whether to
- * recurse into it as a directory while matching `**`, and throws ENOENT on a dangling
- * target before a later negation pattern ever gets a chance to exclude it - vinyl-fs's
- * own `resolveSymlinks: false` option does not help here, since it only affects how a
- * file is read once matched, not the walk itself. So a dangling symlink under, e.g.,
- * `.agents` (common when it's checked out as an uninitialized git submodule) would
- * otherwise crash the whole build before its exclusion ever gets a chance to apply.
+ * Seed the copy:build walk with each top-level source entry, skipping dot entries. gulp.src runs
+ * with `dot: false`, so nothing under a dot directory can reach the build anyway, but glob-stream
+ * still walks into it and calls fs.realpath on every symlink it finds. A dangling symlink there
+ * (e.g. `.agents/skills/*` or `.claude/skills` pointing into an uninitialized git submodule)
+ * throws ENOENT and aborts the whole stream before any negation pattern can apply.
  */
-const buildSourceGlobs = (src) => {
-  if (! fs.existsSync(src)) {
-    return [`${src}/**/*`]
-  }
-
-  return fs.readdirSync(src, { withFileTypes: true })
-    .filter((entry) => ! EXCLUDED_TOP_LEVEL_DIRS.includes(entry.name))
-    .map((entry) => entry.isDirectory() ? `${src}/${entry.name}/**/*` : `${src}/${entry.name}`)
-}
+const buildSourceGlobs = (src) => fs.readdirSync(src, { withFileTypes: true })
+  .filter((entry) => ! entry.name.startsWith('.'))
+  .map((entry) => isDirectory(src, entry) ? `${src}/${entry.name}/**/*` : `${src}/${entry.name}`)
 
 /**
  * Builds the list of gulp.src glob patterns (including exclusions) used by
@@ -203,11 +193,7 @@ const copyBuildTask = (done) => {
 
   // encoding: false is required because otherwise images will become corrupted
   // @link https://github.com/gulpjs/gulp/issues/2790
-  //
-  // resolveSymlinks: false is belt-and-braces: it stops vinyl-fs from resolving a
-  // matched symlink's target once a file is read, for any dangling symlink outside
-  // EXCLUDED_TOP_LEVEL_DIRS that buildSourceGlobs() above doesn't prune by name.
-  return gulp.src(buildCopyBuildPaths(), { base: sake.config.paths.src, allowEmpty: true, encoding: false, resolveSymlinks: false })
+  return gulp.src(buildCopyBuildPaths(), { base: sake.config.paths.src, allowEmpty: true, encoding: false })
     .pipe(filter)
     .pipe(filter.restore)
     .pipe(gulp.dest(`${sake.config.paths.build}/${sake.config.plugin.id}`))
