@@ -14,6 +14,11 @@ import gulpFilter from 'gulp-filter'
  * fs.realpath on every symlink it walks past and throws ENOENT before any negation can apply.
  *
  * If you set this to true to ship dot files, that crash returns and needs a different fix.
+ *
+ * The dot-entry prune applies only at the top level. A dangling symlink at any other level
+ * still fails the build with an ENOENT error. Examples: a non-dot symlink into the submodule
+ * (`skills -> .agents/skills`), or a broken link under vendor/. This behavior is intentional.
+ * A failed build is better than a zip file with missing files.
  */
 const MATCH_DOT_FILES = false
 
