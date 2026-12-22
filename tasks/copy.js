@@ -17,7 +17,9 @@ import gulpFilter from 'gulp-filter'
  */
 const MATCH_DOT_FILES = false
 
-// Dirent.isDirectory() is false for a symlink to a directory, which would drop its contents.
+// Dirent.isDirectory() reports false for a symlink to a directory. A false result here would
+// drop the directory's contents. throwIfNoEntry covers only the ENOENT error. A symlink loop
+// (ELOOP) or a blocked target (EACCES) still throws here and stops the build.
 const isDirectory = (src, entry) => entry.isDirectory() ||
   (entry.isSymbolicLink() && fs.statSync(`${src}/${entry.name}`, { throwIfNoEntry: false })?.isDirectory() === true)
 
