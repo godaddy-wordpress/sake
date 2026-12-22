@@ -6,19 +6,24 @@ import replace from 'gulp-replace'
 import rename from 'gulp-rename'
 import gulpFilter from 'gulp-filter'
 
+/**
+ * Whether copy:build matches dot files and directories. While this is false, nothing under a dot
+ * directory can reach the build, so buildSourceGlobs() also keeps the walk out of top-level dot
+ * entries. That stops a dangling symlink there (e.g. `.agents/skills/*` or `.claude/skills`
+ * pointing into an uninitialized git submodule) from aborting the build: glob-stream calls
+ * fs.realpath on every symlink it walks past and throws ENOENT before any negation can apply.
+ *
+ * If you set this to true to ship dot files, that crash returns and needs a different fix.
+ */
+const MATCH_DOT_FILES = false
+
 // Dirent.isDirectory() is false for a symlink to a directory, which would drop its contents.
 const isDirectory = (src, entry) => entry.isDirectory() ||
   (entry.isSymbolicLink() && fs.statSync(`${src}/${entry.name}`, { throwIfNoEntry: false })?.isDirectory() === true)
 
-/**
- * Seed the copy:build walk with each top-level source entry, skipping dot entries. gulp.src runs
- * with `dot: false`, so nothing under a dot directory can reach the build anyway, but glob-stream
- * still walks into it and calls fs.realpath on every symlink it finds. A dangling symlink there
- * (e.g. `.agents/skills/*` or `.claude/skills` pointing into an uninitialized git submodule)
- * throws ENOENT and aborts the whole stream before any negation pattern can apply.
- */
+// Seed the copy:build walk with each top-level source entry. See MATCH_DOT_FILES.
 const buildSourceGlobs = (src) => fs.readdirSync(src, { withFileTypes: true })
-  .filter((entry) => ! entry.name.startsWith('.'))
+  .filter((entry) => MATCH_DOT_FILES || ! entry.name.startsWith('.'))
   .map((entry) => isDirectory(src, entry) ? `${src}/${entry.name}/**/*` : `${src}/${entry.name}`)
 
 /**
@@ -193,7 +198,7 @@ const copyBuildTask = (done) => {
 
   // encoding: false is required because otherwise images will become corrupted
   // @link https://github.com/gulpjs/gulp/issues/2790
-  return gulp.src(buildCopyBuildPaths(), { base: sake.config.paths.src, allowEmpty: true, encoding: false })
+  return gulp.src(buildCopyBuildPaths(), { base: sake.config.paths.src, allowEmpty: true, encoding: false, dot: MATCH_DOT_FILES })
     .pipe(filter)
     .pipe(filter.restore)
     .pipe(gulp.dest(`${sake.config.paths.build}/${sake.config.plugin.id}`))
