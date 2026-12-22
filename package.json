@@ -24,7 +24,7 @@
     "sake": "bin/sake.js"
   },
   "dependencies": {
-    "@babel/core": "^7.29.20",
+    "@babel/core": "^7.29.21",
     "@babel/preset-env": "^7.29.20",
     "@babel/preset-react": "^7.29.17",
     "@eslint/js": "^10.0.1",
