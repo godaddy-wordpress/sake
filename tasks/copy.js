@@ -29,9 +29,15 @@ const isDirectory = (src, entry) => entry.isDirectory() ||
   (entry.isSymbolicLink() && fs.statSync(`${src}/${entry.name}`, { throwIfNoEntry: false })?.isDirectory() === true)
 
 // Seed the copy:build walk with each top-level source entry. See MATCH_DOT_FILES.
-const buildSourceGlobs = (src) => fs.readdirSync(src, { withFileTypes: true })
-  .filter((entry) => MATCH_DOT_FILES || ! entry.name.startsWith('.'))
-  .map((entry) => isDirectory(src, entry) ? `${src}/${entry.name}/**/*` : `${src}/${entry.name}`)
+const buildSourceGlobs = (src) => {
+  if (! fs.existsSync(src)) {
+    return [`${src}/**/*`]
+  }
+
+  return fs.readdirSync(src, { withFileTypes: true })
+    .filter((entry) => MATCH_DOT_FILES || ! entry.name.startsWith('.'))
+    .map((entry) => isDirectory(src, entry) ? `${src}/${entry.name}/**/*` : `${src}/${entry.name}`)
+}
 
 /**
  * Builds the list of gulp.src glob patterns (including exclusions) used by
