@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import sake from '../lib/sake.js'
 import gulp from 'gulp'
@@ -5,14 +6,40 @@ import replace from 'gulp-replace'
 import rename from 'gulp-rename'
 import gulpFilter from 'gulp-filter'
 
-/**
- * Copy files from source to build
- */
-const copyBuildTask = (done) => {
-  const filter = gulpFilter(['**/*.min.css', '**/*.min.js'], { restore: true })
+// Top-level source directories that are always fully excluded from the build, so the
+// glob walk below should never descend into them in the first place.
+const EXCLUDED_TOP_LEVEL_DIRS = ['.agents']
 
+/**
+ * Build the positive globs that seed `copy:build`'s file walk, skipping any directory
+ * in EXCLUDED_TOP_LEVEL_DIRS instead of relying on a negation pattern to filter it out
+ * afterward. The underlying `glob` walk has to `stat` a symlink to decide whether to
+ * recurse into it as a directory while matching `**`, and throws ENOENT on a dangling
+ * target before a later negation pattern ever gets a chance to exclude it - vinyl-fs's
+ * own `resolveSymlinks: false` option does not help here, since it only affects how a
+ * file is read once matched, not the walk itself. So a dangling symlink under, e.g.,
+ * `.agents` (common when it's checked out as an uninitialized git submodule) would
+ * otherwise crash the whole build before its exclusion ever gets a chance to apply.
+ */
+const buildSourceGlobs = (src) => {
+  if (! fs.existsSync(src)) {
+    return [`${src}/**/*`]
+  }
+
+  return fs.readdirSync(src, { withFileTypes: true })
+    .filter((entry) => ! EXCLUDED_TOP_LEVEL_DIRS.includes(entry.name))
+    .map((entry) => entry.isDirectory() ? `${src}/${entry.name}/**/*` : `${src}/${entry.name}`)
+}
+
+/**
+ * Builds the list of gulp.src glob patterns (including exclusions) used by
+ * copyBuildTask, based on the current sake config. Extracted so the
+ * (fairly involved) path-construction logic can be tested directly,
+ * independent of actually running the copy itself.
+ */
+const buildCopyBuildPaths = () => {
   let paths = [
-    `${sake.config.paths.src}/**/*`,
+    ...buildSourceGlobs(sake.config.paths.src),
 
     // skip the directory we're building everything into!
     `!${sake.config.paths.build}{,/**}`,
@@ -165,14 +192,22 @@ const copyBuildTask = (done) => {
     })
   }
 
+  return paths
+}
+
+/**
+ * Copy files from source to build
+ */
+const copyBuildTask = (done) => {
+  const filter = gulpFilter(['**/*.min.css', '**/*.min.js'], { restore: true })
+
   // encoding: false is required because otherwise images will become corrupted
   // @link https://github.com/gulpjs/gulp/issues/2790
   //
-  // resolveSymlinks: false stops vinyl-fs from stat-ing each symlink's target while
-  // walking the tree. Without it, a dangling symlink under an excluded path (e.g.
-  // `.agents/skills/*` pointing into an uninitialized git submodule) throws ENOENT
-  // before the `!${...}/.agents{,/**}` negation above ever gets a chance to exclude it.
-  return gulp.src(paths, { base: sake.config.paths.src, allowEmpty: true, encoding: false, resolveSymlinks: false })
+  // resolveSymlinks: false is belt-and-braces: it stops vinyl-fs from resolving a
+  // matched symlink's target once a file is read, for any dangling symlink outside
+  // EXCLUDED_TOP_LEVEL_DIRS that buildSourceGlobs() above doesn't prune by name.
+  return gulp.src(buildCopyBuildPaths(), { base: sake.config.paths.src, allowEmpty: true, encoding: false, resolveSymlinks: false })
     .pipe(filter)
     .pipe(filter.restore)
     .pipe(gulp.dest(`${sake.config.paths.build}/${sake.config.plugin.id}`))
@@ -240,5 +275,6 @@ export {
   copyWcRepoTask,
   copyWpTrunkTask,
   copyWpAssetsTask,
-  copyWpTagTask
+  copyWpTagTask,
+  buildCopyBuildPaths
 }
