@@ -33,7 +33,7 @@
     "@wordpress/babel-plugin-makepot": "^7.4.1",
     "async": "^3.2.6",
     "autoprefixer": "^10.4.20",
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
     "babel-loader": "^10.1.1",
     "browser-sync": "^3.0.3",
     "chalk": "^5.4.1",
